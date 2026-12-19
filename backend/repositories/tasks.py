@@ -2,6 +2,7 @@ from uuid import uuid4
 
 import settings
 from models.ads import Event
+from observability.tracing import request_id, trace_id
 
 
 class MissingRecord(LookupError):
@@ -31,11 +32,12 @@ class Tasks:
                 created_at=row["created_at"],
             )
             await self.conn.execute(
-                "INSERT INTO outbox(event_id,topic,key,payload) VALUES($1,$2,$3,$4::jsonb)",
+                "INSERT INTO outbox(event_id,topic,key,payload,trace_id) VALUES($1,$2,$3,$4::jsonb,$5)",
                 event.event_id,
                 settings.TOPIC,
                 str(item_id),
                 event.model_dump_json(),
+                request_id(None if trace_id.get() == "-" else trace_id.get()),
             )
             return event
 
@@ -94,7 +96,7 @@ class Outbox:
 
     async def next_message(self):
         # SKIP LOCKED alone would let a second relay overtake an earlier event on the same key.
-        return await self.conn.fetchrow("""SELECT event_id,topic,key,payload FROM outbox o
+        return await self.conn.fetchrow("""SELECT event_id,topic,key,payload,trace_id FROM outbox o
             WHERE published_at IS NULL AND NOT EXISTS (
                 SELECT FROM outbox prev WHERE prev.key=o.key AND prev.published_at IS NULL
                   AND prev.sequence_no < o.sequence_no)

@@ -1,18 +1,14 @@
-import asyncio
-from random import uniform
+import logging
 
-from models.ads import Ad
-from repositories.ads import Items, PolicyRepository
+import settings
+from repositories.ads import Items
 from repositories.predictions import Predictions
 from repositories.tasks import MissingRecord, Tasks
+from services.model import Model
 
-rules = PolicyRepository()
+logger = logging.getLogger(__name__)
 
-
-async def predict(ad: Ad, rules: PolicyRepository = rules) -> bool:
-    """True означает нарушение."""
-    await asyncio.sleep(uniform(0.1, 6.0))
-    return ad.images_qty < rules.minimum_images(ad.is_verified_seller)
+predict = Model(settings.MODEL_MAX_CONCURRENCY).predict
 
 
 async def load_ad(acquire, item_id: int):
@@ -30,6 +26,7 @@ async def simple_predict(acquire, item_id: int) -> bool:
 async def submit(acquire, item_id: int):
     async with acquire() as conn:
         event = await Tasks(conn).enqueue(item_id)
+    logger.info("Enqueued task %s, event %s", event.task_id, event.event_id)
     return {"task_id": event.task_id, "status": "pending"}
 
 

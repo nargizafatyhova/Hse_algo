@@ -9,3 +9,4 @@ pytest-asyncio
 pgserver
 aiokafka>=0.12,<1
 redis>=6.0,<8
+prometheus-client>=0.20,<1

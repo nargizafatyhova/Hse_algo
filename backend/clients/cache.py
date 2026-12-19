@@ -11,6 +11,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 
 import settings
+from observability import metrics
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +44,10 @@ class PredictionCache:
         try:
             raw, version = await self.client.mget(self.keys(key))
             value = json.loads(raw) if raw is not None else None
+            metrics.cache.labels("hit" if value is not None else "miss").inc()
             return value, version or ""
         except (RedisError, OSError, ValueError) as exc:
+            metrics.cache.labels("error").inc()
             logger.warning("Cache read failed: %s", exc)
             return None, None
 
@@ -58,6 +61,7 @@ class PredictionCache:
                 )
             )
         except (RedisError, OSError) as exc:
+            metrics.cache.labels("error").inc()
             logger.warning("Cache write failed: %s", exc)
             return False
 
@@ -68,6 +72,7 @@ class PredictionCache:
             names = [name for key in keys for name in self.keys(key)]
             await self.client.eval(INVALIDATE, len(names), *names, uuid4().hex)
         except (RedisError, OSError) as exc:
+            metrics.cache.labels("error").inc()
             logger.warning("Cache invalidation failed: %s", exc)
 
 

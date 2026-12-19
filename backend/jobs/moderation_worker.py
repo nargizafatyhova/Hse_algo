@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import asyncpg
 from aiokafka import TopicPartition
 from aiokafka.errors import KafkaError
+from prometheus_client import start_http_server
 from pydantic import ValidationError
 
 import settings
@@ -14,8 +15,11 @@ from clients.cache import cache_client
 from clients.kafka import exit_event, pause, publisher, subscriber
 from clients.postgres import database_pool
 from models.ads import Event
+from observability import metrics
+from observability.tracing import configure, request_id, trace_id
 from repositories.tasks import MissingRecord, Tasks
 from services import moderation
+from services.model import ModelError
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +44,11 @@ def parse(message):
     return event
 
 
+def observe_result(event):
+    elapsed = (datetime.now(UTC) - event.created_at).total_seconds()
+    metrics.e2e.observe(max(0.0, elapsed))
+
+
 async def process(acquire, event: Event, cache=None):
     try:
         async with acquire() as conn:
@@ -49,9 +58,13 @@ async def process(acquire, event: Event, cache=None):
         result = await moderation.simple_predict(acquire, event.item_id)
         async with acquire() as conn:
             saved = await Tasks(conn).finish(event, result=result)
+        if saved:
+            observe_result(event)
         if cache is not None:
             await cache.delete(f"task:{event.task_id}")
         return "completed" if saved else "duplicate"
+    except ModelError as exc:
+        raise TemporaryModerationError(str(exc)) from exc
     except MissingRecord as exc:
         raise PermanentModerationError("Item not found") from exc
     except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
@@ -77,11 +90,14 @@ async def dead_letter(acquire, producer, message, event, error, attempts, cache=
         await producer.send_and_wait(
             settings.DLQ,
             key=message.key,
+            headers=[("trace_id", trace_id.get().encode())],
             value=json.dumps(details, ensure_ascii=False).encode(),
         )
+    metrics.dlq.inc()
     if event is not None:
         async with acquire() as conn:
-            await Tasks(conn).finish(event, error=str(error))
+            if await Tasks(conn).finish(event, error=str(error)):
+                observe_result(event)
         if cache is not None:
             await cache.delete(f"task:{event.task_id}")
     logger.warning(
@@ -102,6 +118,7 @@ async def handle_with_retry(acquire, producer, message, cache=None):
             return await process(acquire, event, cache)
         except TemporaryModerationError as exc:
             if attempt < 2:
+                metrics.retries.inc()
                 await asyncio.sleep(backoff_delay(attempt))
                 continue
             error = exc
@@ -119,14 +136,23 @@ async def consume(acquire, consumer, producer, stop, cache=None):
         except TimeoutError:
             continue
         # Once a record has been delivered, SIGINT/SIGTERM only affect the next loop.
-        result = await handle_with_retry(acquire, producer, message, cache)
-        await consumer.commit(
-            {TopicPartition(message.topic, message.partition): message.offset + 1}
-        )
-        logger.info("Finished %s:%s (%s)", message.partition, message.offset, result)
+        raw = dict(getattr(message, "headers", []) or []).get("trace_id") or b""
+        token = trace_id.set(request_id(raw.decode("ascii", errors="replace")))
+        try:
+            result = await handle_with_retry(acquire, producer, message, cache)
+            metrics.messages.labels(result).inc()
+            await consumer.commit(
+                {TopicPartition(message.topic, message.partition): message.offset + 1}
+            )
+            logger.info(
+                "Finished %s:%s (%s)", message.partition, message.offset, result
+            )
+        finally:
+            trace_id.reset(token)
 
 
 async def main():
+    start_http_server(settings.WORKER_METRICS_PORT, addr=settings.METRICS_HOST)
     stop = exit_event()
     async with database_pool() as acquire, cache_client() as cache:
         while not stop.is_set():
@@ -145,5 +171,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    configure("worker")
     asyncio.run(main())

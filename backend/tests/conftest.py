@@ -75,9 +75,11 @@ def acquire(db):
 
 @pytest.fixture(autouse=True)
 def fast_model(monkeypatch):
-    from services import moderation
+    import settings
 
-    monkeypatch.setattr(moderation, "uniform", lambda start, end: 0)
+    monkeypatch.setattr(settings, "MODEL_DELAY_MIN_S", 0.0)
+    monkeypatch.setattr(settings, "MODEL_DELAY_MAX_S", 0.0)
+    monkeypatch.setattr(settings, "MODEL_FAILURE_RATE", 0)
 
 
 @pytest.fixture(autouse=True)

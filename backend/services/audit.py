@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, datetime
 
 import settings
+from observability.tracing import trace_id
 
 AUDIT_LOG = settings.LOGS / "predictions.jsonl"
 
@@ -14,7 +15,11 @@ def append(path, payload):
     with path.open("a", encoding="utf-8") as stream:
         stream.write(
             json.dumps(
-                {"time": datetime.now(UTC).isoformat(), **payload},
+                {
+                    "time": datetime.now(UTC).isoformat(),
+                    "trace_id": trace_id.get(),
+                    **payload,
+                },
                 ensure_ascii=False,
             )
             + "\n"
