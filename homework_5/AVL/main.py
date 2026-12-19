@@ -6,7 +6,7 @@ class AVLNode:
         self.height = 1
 
 
-class AVLTree:
+class AVL:
     def __init__(self):
         self.root = None
 
@@ -131,3 +131,7 @@ class AVLTree:
 
     def __contains__(self, key):
         return self.search(key)
+
+
+# Сохраняем прежнее имя для кода, который импортирует AVLTree.
+AVLTree = AVL
