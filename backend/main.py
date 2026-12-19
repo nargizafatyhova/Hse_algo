@@ -1,7 +1,9 @@
 import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+
 import service
 from repository import Ad, PolicyRepository
 
@@ -32,4 +34,36 @@ async def root():
 
 @app.post("/predict")
 async def predict(ad: Ad) -> bool:
+    return service.predict(ad, rules)
+
+
+import os
+
+import asyncpg
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from repository import Items
+
+
+class Lookup(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    item_id: int = Field(gt=0, lt=2**63)
+
+
+async def connection():
+    conn = await asyncpg.connect(
+        os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5435/hw")
+    )
+    try:
+        yield conn
+    finally:
+        await conn.close()
+
+
+@app.post("/simple_predict")
+async def simple_predict(data: Lookup, conn=Depends(connection)) -> bool:
+    ad = await Items(conn).get(data.item_id)
+    if ad is None:
+        raise HTTPException(404, "Item not found")
     return service.predict(ad, rules)

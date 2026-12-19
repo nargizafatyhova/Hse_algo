@@ -1,3 +1,9 @@
 fastapi[standard]
 pytest
 httpx
+asyncpg
+psycopg2-binary
+pyyaml
+sqlparse
+pytest-asyncio
+pgserver

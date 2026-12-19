@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
-from main import app
+
 import service
+from main import app
 
 client = TestClient(app, raise_server_exceptions=False)
 DATA = dict(
