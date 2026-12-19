@@ -1,17 +1,4 @@
-from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt
-
-
-class Ad(BaseModel):
-    model_config = ConfigDict(
-        strict=True, extra="forbid", str_strip_whitespace=True, str_min_length=1
-    )
-    seller_id: PositiveInt
-    is_verified_seller: bool
-    item_id: PositiveInt
-    name: str
-    description: str
-    category: NonNegativeInt
-    images_qty: NonNegativeInt
+from models.ads import Ad
 
 
 class PolicyRepository:
@@ -53,7 +40,7 @@ class Items:
         images_qty: int,
     ) -> int:
         return await self.conn.fetchval(
-            """INSERT INTO items(seller_id,name,description,category,images_qty)
+            """INSERT INTO advertisements(seller_id,name,description,category,images_qty)
         VALUES ($1,$2,$3,$4,$5) RETURNING id""",
             seller_id,
             name,
@@ -65,7 +52,7 @@ class Items:
     async def get(self, item_id: int) -> Ad | None:
         row = await self.conn.fetchrow(
             """SELECT i.id AS item_id,i.seller_id,u.is_verified AS is_verified_seller,
-        i.name,i.description,i.category,i.images_qty FROM items i JOIN users u ON u.id=i.seller_id
+        i.name,i.description,i.category,i.images_qty FROM advertisements i JOIN users u ON u.id=i.seller_id
         WHERE i.id=$1""",
             item_id,
         )

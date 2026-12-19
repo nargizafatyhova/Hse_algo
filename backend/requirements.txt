@@ -7,3 +7,4 @@ pyyaml
 sqlparse
 pytest-asyncio
 pgserver
+aiokafka>=0.12,<1

@@ -1,19 +1,19 @@
 import pytest
 from fastapi.testclient import TestClient
 
-import service
 from main import app
+from services import moderation as service
 
 client = TestClient(app, raise_server_exceptions=False)
-DATA = dict(
-    seller_id=1,
-    is_verified_seller=False,
-    item_id=2,
-    name="Стол",
-    description="Дуб",
-    category=1,
-    images_qty=0,
-)
+DATA = {
+    "seller_id": 1,
+    "is_verified_seller": False,
+    "item_id": 2,
+    "name": "Стол",
+    "description": "Дуб",
+    "category": 1,
+    "images_qty": 0,
+}
 
 
 @pytest.mark.parametrize(

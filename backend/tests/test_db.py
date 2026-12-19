@@ -1,40 +1,8 @@
-import subprocess
-
-import asyncpg
 import httpx
 import pytest
 
-from main import app, connection
-from repository import Items, Users
-
-
-@pytest.fixture(scope="session")
-def dsn(tmp_path_factory):
-    import pgserver
-
-    server = pgserver.get_server(tmp_path_factory.mktemp("pg"))
-    try:
-        url = server.get_uri()
-        subprocess.run(
-            ["pgmigrate", "-d", "db", "-c", url, "-t", "latest", "migrate"], check=True
-        )
-        yield url
-    finally:
-        server.cleanup()
-
-
-@pytest.fixture
-async def db(dsn):
-    conn = await asyncpg.connect(dsn)
-    tx = conn.transaction()
-    await tx.start()
-    app.dependency_overrides[connection] = lambda: conn
-    try:
-        yield conn
-    finally:
-        app.dependency_overrides.pop(connection)
-        await tx.rollback()
-        await conn.close()
+from main import app
+from repositories.ads import Items, Users
 
 
 @pytest.mark.parametrize(
