@@ -8,3 +8,4 @@ sqlparse
 pytest-asyncio
 pgserver
 aiokafka>=0.12,<1
+redis>=6.0,<8

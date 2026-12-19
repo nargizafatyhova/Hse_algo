@@ -10,6 +10,7 @@ from aiokafka.errors import KafkaError
 from pydantic import ValidationError
 
 import settings
+from clients.cache import cache_client
 from clients.kafka import exit_event, pause, publisher, subscriber
 from clients.postgres import database_pool
 from models.ads import Event
@@ -39,7 +40,7 @@ def parse(message):
     return event
 
 
-async def process(acquire, event: Event):
+async def process(acquire, event: Event, cache=None):
     try:
         async with acquire() as conn:
             if not await Tasks(conn).pending(event):
@@ -48,6 +49,8 @@ async def process(acquire, event: Event):
         result = await moderation.simple_predict(acquire, event.item_id)
         async with acquire() as conn:
             saved = await Tasks(conn).finish(event, result=result)
+        if cache is not None:
+            await cache.delete(f"task:{event.task_id}")
         return "completed" if saved else "duplicate"
     except MissingRecord as exc:
         raise PermanentModerationError("Item not found") from exc
@@ -55,7 +58,7 @@ async def process(acquire, event: Event):
         raise TemporaryModerationError("Database or model unavailable") from exc
 
 
-async def dead_letter(acquire, producer, message, event, error, attempts):
+async def dead_letter(acquire, producer, message, event, error, attempts, cache=None):
     try:
         original = json.loads(message.value)
     except (ValueError, TypeError):
@@ -79,6 +82,8 @@ async def dead_letter(acquire, producer, message, event, error, attempts):
     if event is not None:
         async with acquire() as conn:
             await Tasks(conn).finish(event, error=str(error))
+        if cache is not None:
+            await cache.delete(f"task:{event.task_id}")
     logger.warning(
         "Message at %s:%s sent to DLQ after %s attempts",
         message.partition,
@@ -87,14 +92,14 @@ async def dead_letter(acquire, producer, message, event, error, attempts):
     )
 
 
-async def handle_with_retry(acquire, producer, message):
+async def handle_with_retry(acquire, producer, message, cache=None):
     event = None
     for attempt in range(3):
         try:
             event = parse(message)
             if str(event.item_id).encode() != message.key:
                 raise PermanentModerationError("Unexpected message key")
-            return await process(acquire, event)
+            return await process(acquire, event, cache)
         except TemporaryModerationError as exc:
             if attempt < 2:
                 await asyncio.sleep(backoff_delay(attempt))
@@ -102,11 +107,11 @@ async def handle_with_retry(acquire, producer, message):
             error = exc
         except PermanentModerationError as exc:
             error = exc
-        await dead_letter(acquire, producer, message, event, error, attempt + 1)
+        await dead_letter(acquire, producer, message, event, error, attempt + 1, cache)
         return "failed"
 
 
-async def consume(acquire, consumer, producer, stop):
+async def consume(acquire, consumer, producer, stop, cache=None):
     while not stop.is_set():
         try:
             async with asyncio.timeout(0.5):
@@ -114,7 +119,7 @@ async def consume(acquire, consumer, producer, stop):
         except TimeoutError:
             continue
         # Once a record has been delivered, SIGINT/SIGTERM only affect the next loop.
-        result = await handle_with_retry(acquire, producer, message)
+        result = await handle_with_retry(acquire, producer, message, cache)
         await consumer.commit(
             {TopicPartition(message.topic, message.partition): message.offset + 1}
         )
@@ -123,11 +128,11 @@ async def consume(acquire, consumer, producer, stop):
 
 async def main():
     stop = exit_event()
-    async with database_pool() as acquire:
+    async with database_pool() as acquire, cache_client() as cache:
         while not stop.is_set():
             try:
                 async with publisher() as producer, subscriber() as consumer:
-                    await consume(acquire, consumer, producer, stop)
+                    await consume(acquire, consumer, producer, stop, cache)
             except (
                 KafkaError,
                 OSError,

@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from clients.cache import cache_client
 from clients.postgres import database_pool
 from repositories.tasks import MissingRecord
 from routes.moderation import router
@@ -14,7 +15,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app):
-    async with database_pool() as acquire:
+    async with database_pool() as acquire, cache_client() as cache:
+        app.state.cache = cache
         app.state.database = acquire
         yield
 

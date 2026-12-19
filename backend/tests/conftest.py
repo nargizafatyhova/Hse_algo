@@ -71,3 +71,45 @@ async def ad_id(db):
 @pytest.fixture
 def acquire(db):
     return app.dependency_overrides[database]()
+
+
+@pytest.fixture(autouse=True)
+def fast_model(monkeypatch):
+    from services import moderation
+
+    monkeypatch.setattr(moderation, "uniform", lambda start, end: 0)
+
+
+@pytest.fixture(autouse=True)
+def mocked_cache():
+    from unittest.mock import AsyncMock
+
+    from routes.moderation import cache_store
+
+    store = AsyncMock()
+    store.read.return_value = (None, "")
+    app.dependency_overrides[cache_store] = lambda: store
+    yield store
+    app.dependency_overrides.pop(cache_store)
+
+
+@pytest.fixture
+async def redis_cache(monkeypatch):
+    import os
+    from uuid import uuid4
+
+    from clients.cache import cache_client
+    from routes.moderation import cache_store
+
+    prefix = f"test:{uuid4().hex}:"
+    async with cache_client(
+        os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:6379/15"), prefix
+    ) as cache:
+        await cache.client.ping()
+        monkeypatch.setitem(app.dependency_overrides, cache_store, lambda: cache)
+        try:
+            yield cache
+        finally:
+            keys = [k async for k in cache.client.scan_iter(match=prefix + "*")]
+            if keys:
+                await cache.client.delete(*keys)

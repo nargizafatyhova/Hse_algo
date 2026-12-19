@@ -15,6 +15,8 @@ from jobs.outbox_relay import publish_one
 from repositories.tasks import Tasks
 from services import audit, moderation
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.fixture
 async def event(db, ad_id):

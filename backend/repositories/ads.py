@@ -53,7 +53,12 @@ class Items:
         row = await self.conn.fetchrow(
             """SELECT i.id AS item_id,i.seller_id,u.is_verified AS is_verified_seller,
         i.name,i.description,i.category,i.images_qty FROM advertisements i JOIN users u ON u.id=i.seller_id
-        WHERE i.id=$1""",
+        WHERE i.id=$1 AND NOT i.is_closed""",
             item_id,
         )
         return Ad(**row) if row else None
+
+    async def close(self, item_id: int):
+        return await self.conn.fetchval(
+            "UPDATE advertisements SET is_closed=true WHERE id=$1 RETURNING id", item_id
+        )

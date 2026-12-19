@@ -16,7 +16,8 @@ class Tasks:
         async with self.conn.transaction():
             # Serialize submissions for the same ad, including the order of commits.
             if not await self.conn.fetchval(
-                "SELECT id FROM advertisements WHERE id=$1 FOR UPDATE", item_id
+                "SELECT id FROM advertisements WHERE id=$1 AND NOT is_closed FOR UPDATE",
+                item_id,
             ):
                 raise MissingRecord("Item not found")
             row = await self.conn.fetchrow(
@@ -47,6 +48,12 @@ class Tasks:
         if not row:
             raise MissingRecord("Task not found")
         return dict(row)
+
+    async def delete_for_item(self, item_id: int):
+        rows = await self.conn.fetch(
+            "DELETE FROM moderation_results WHERE item_id=$1 RETURNING id", item_id
+        )
+        return [row["id"] for row in rows]
 
     async def pending(self, event: Event):
         return await self.conn.fetchval(
