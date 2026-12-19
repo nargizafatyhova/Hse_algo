@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Модерация объявлений · Стенд API</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f9;color:#182d3b;font:16px/1.45 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+header{color:#f7ffff;background:#132c3c}
+header div{display:flex;align-items:center;justify-content:space-between;padding:16px 0}
+header b{letter-spacing:.04em;font-size:15px}
+header span{font-size:14px;color:#bcefd4}
+header span:before{content:"●";margin-right:8px}
+main,header div{width:min(1136px,92%);margin:auto}
+h1{margin:23px 0 3px;font-size:34px;line-height:1.23;letter-spacing:-.65px}
+p{margin:5px 0;color:#536778}
+.row{display:flex;align-items:center;gap:14px;margin:18px 0}
+input,button{font:inherit;border-radius:8px;border:1px solid #c4d0d7;padding:10px 14px;background:#fff;color:inherit}
+input{width:157px;font-variant-numeric:tabular-nums}
+button{cursor:pointer;font-weight:600}
+button:hover{background:#e9f3f8}
+button:disabled{opacity:.5;cursor:default}
+button.primary{color:white;background:#076c67;border-color:#076c67}
+button.primary:hover{background:#075c58}
+label{font-weight:600}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+article{overflow:hidden;border-radius:13px;background:#fff;border:1px solid #dae2e7;min-width:0;padding:20px 23px}
+h2{margin:0 0 6px;font-size:21px;letter-spacing:-.3px;display:flex;align-items:center;gap:10px}
+h2 b{font-size:14px;color:#046d65;background:#dff3eb;border-radius:6px;padding:4px 9px}
+code,pre{font:15px/1.5 ui-monospace,Menlo,Consolas,monospace}
+code{color:#234c68;font-size:14px}
+pre{background:#132c3c;color:#d6f3ea;margin:10px 0 0;padding:15px 18px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:169px}
+.action{display:flex;align-items:center;gap:10px;min-height:48px;margin-top:15px}
+.action button{font-size:15px;padding:9px 12px}
+#answer{font-weight:600;color:#076c67}
+#history{width:100%;border-collapse:collapse;font-size:15px;margin-top:8px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid #dfe7ec;text-align:left;padding:11px 0}
+th{font-size:13px;color:#607481;font-weight:500}
+td.good{color:#076c67;font-weight:600}
+td:last-child,th:last-child{text-align:right}
+footer{display:flex;gap:18px;align-items:center;color:#526476;font-size:14px;margin:17px 0}
+a{color:#216488;text-decoration:none}
+#trace{margin-left:auto;overflow-wrap:anywhere}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.row,.action,footer{flex-wrap:wrap}h1{font-size:28px}#trace{margin:0}}
+</style>
+<header><div><b>СТЕНД API &nbsp; / &nbsp; МОДЕРАЦИЯ</b><span id="health">Проверка сервиса</span></div></header>
+<main>
+<h1>Проверка объявления</h1>
+<p>Сначала поставьте объявление в очередь. Затем сравните время двух прямых запросов к модели.</p>
+<div class="row">
+<label for="item">Номер объявления</label><input id="item" type="number" value="1000002" min="1" step="1">
+<button class="primary" id="enqueue">Отправить на модерацию</button>
+<code id="payload"></code>
+</div>
+<div class="grid">
+<article>
+<h2><b>01</b> Задача в очереди</h2>
+<code id="route">POST /async_predict</code>
+<pre id="response" aria-live="polite">Ответ API появится здесь.</pre>
+<div class="action"><button id="poll" disabled>Получить результат</button><span id="answer"></span></div>
+</article>
+<article>
+<h2><b>02</b> Повторное предсказание</h2>
+<code>POST /simple_predict</code>
+<table id="history">
+<thead><tr><th>Запрос</th><th>HTTP</th><th>Результат</th><th>Кэш</th><th>Время</th></tr></thead>
+<tbody></tbody></table>
+<p id="note">Для каждого запроса сравниваются счётчики попаданий и промахов Redis до и после ответа.</p>
+<div class="action"><button id="check">Выполнить запрос</button></div>
+</article>
+</div>
+<footer><a href="/docs">Swagger UI</a><a href="/metrics">Метрики API</a><span id="trace">Идентификатор появится после отправки</span></footer>
+</main>
+<script>
+const get=id=>document.getElementById(id);
+let task=null;
+const body=()=>JSON.stringify({item_id:Number(get('item').value)});
+function reset(){
+ task=null;
+ get('payload').textContent=body();
+ get('poll').disabled=true;
+ get('answer').textContent='';
+ get('response').textContent='Ответ API появится здесь.';
+ get('trace').textContent='Идентификатор появится после отправки';
+ get('route').textContent='POST /async_predict';
+ document.querySelector('tbody').replaceChildren();
+ get('check').textContent='Выполнить запрос';
+}
+get('item').oninput=reset;
+reset();
+async function action(fn){
+ if(!get('item').reportValidity())return;
+ for(const id of ['enqueue','poll','check','item'])get(id).disabled=true;
+ try{await fn()}catch(e){get('response').textContent=String(e)}
+ finally{for(const id of ['enqueue','check','item'])get(id).disabled=false;get('poll').disabled=!task}
+}
+function post(url){
+ return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:body()});
+}
+get('enqueue').onclick=()=>action(async()=>{
+ reset();
+ const res=await post('/async_predict');
+ const data=await res.json();
+ task=data.task_id;
+ get('response').textContent='HTTP '+res.status+'\n'+JSON.stringify(data,null,2);
+ get('trace').textContent='X-Request-ID   '+res.headers.get('X-Request-ID');
+ get('answer').textContent=task?'Заявка принята':'Ошибка';
+});
+get('poll').onclick=()=>action(async()=>{
+ const url='/moderation_result/'+task;
+ const res=await fetch(url,{cache:'no-store'});
+ const data=await res.json();
+ get('route').textContent='GET '+url;
+ get('response').textContent='HTTP '+res.status+'\n'+JSON.stringify(data,null,2);
+ get('answer').textContent=data.status==='completed'?(data.is_violation?'Есть нарушение':'Нарушений нет'):data.status||'Ошибка';
+});
+async function counters(){
+ const text=await (await fetch('/metrics',{cache:'no-store'})).text();
+ return ['hit','miss','error'].map(label=>Number(text.match(new RegExp('cache_requests_total\\{result="'+label+'"\\} ([0-9.e+]+)'))?.[1]));
+}
+get('check').onclick=()=>action(async()=>{
+ const first=await counters();
+ const t=performance.now();
+ const res=await post('/simple_predict');
+ const data=await res.json();
+ const elapsed=performance.now()-t;
+ const second=await counters();
+ const diff=second.map((x,i)=>x-first[i]);
+ const lookup=diff[2]?'Ошибка':diff[0]+diff[1]!==1?'—':diff[0]?'Попадание':'Промах';
+ const tbody=document.querySelector('tbody');
+ const row=tbody.insertRow();
+ const fields=[tbody.rows.length,res.status,res.ok?String(data):'Ошибка',lookup,elapsed.toFixed(1)+' мс'];
+ for(const value of fields){const cell=row.insertCell();cell.textContent=value;if(value==='Попадание')cell.className='good'}
+ get('note').textContent=res.ok?'true означает нарушение. Время измерено в браузере.':data.detail;
+ get('check').textContent='Повторить запрос';
+});
+fetch('/health/ready').then(r=>r.json()).then(x=>get('health').textContent=({ready:'Сервис готов',degraded:'Redis недоступен',unavailable:'База недоступна'})[x.status]).catch(()=>get('health').textContent='Нет связи с API');
+</script>
+</html>

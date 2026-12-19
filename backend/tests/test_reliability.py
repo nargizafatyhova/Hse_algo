@@ -254,3 +254,17 @@ async def test_trace_in_outbox_and_relay(client, ad_id, db, acquire):
         == 0
     )
     assert trace_id.get() == "-"
+
+
+async def test_demo_uses_live_api(api):
+    page = await api.get("/demo")
+    assert page.status_code == 200
+    assert all(
+        route in page.text
+        for route in (
+            "/async_predict",
+            "/moderation_result/",
+            "/simple_predict",
+            "/metrics",
+        )
+    )

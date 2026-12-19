@@ -2,7 +2,12 @@
 
 ## Backend-разработка
 
-[Сервис модерации объявлений](backend/) — FastAPI, PostgreSQL, миграции и тесты. В каталоге проекта есть [инструкция по запуску](backend/README.md).
+[Итоговый сервис модерации](backend/) объединяет FastAPI, PostgreSQL, очередь Redpanda, Redis, Prometheus и Grafana.
+
+- [Инструкция по запуску и тестированию](backend/README.md)
+- [Скринкаст сервиса](backend/docs/moderation-demo.mp4)
+- [Цели доступности и времени ответа](backend/SLO.md)
+- [Отдельное задание по asyncio](hw2/)
 
 ## Алгоритмы на Python
 

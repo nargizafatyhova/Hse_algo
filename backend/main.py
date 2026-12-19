@@ -82,3 +82,12 @@ async def failed(request: Request, exc: Exception):
 @app.get("/")
 async def root():
     return {"message": "Hello World"}
+
+
+@app.get("/demo", include_in_schema=False)
+async def demo():
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+
+    return FileResponse(Path(__file__).resolve().parent / "docs" / "demo.html")
